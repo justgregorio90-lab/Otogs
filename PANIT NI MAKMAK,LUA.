@@ -1,0 +1,300 @@
+-- Updated LocalScript for ITLOG LANG UI Hub
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local TABS = { "Movement", "Main", "Visual", "Utility", "Fun", "Settings" }
+
+local function getCharacter()
+	return player.Character
+end
+
+local function getHumanoid()
+	local character = getCharacter()
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRootPart()
+	local character = getCharacter()
+	return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+-- Helper: create styled toggle buttons matching your UI
+local function createToggleButton(parent, labelText, onToggle)
+	local btn = Instance.new("TextButton")
+	btn.Name = labelText
+	btn.Size = UDim2.new(1, 0, 0, 42)
+	btn.BackgroundColor3 = Color3.fromRGB(20, 36, 56)
+	btn.Text = labelText .. " [OFF]   >"
+	btn.TextColor3 = Color3.fromRGB(240, 248, 255)
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 14
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.Parent = parent
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 14)
+	pad.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(70, 155, 220)
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	local enabled = false
+	btn.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		btn.Text = labelText .. (enabled and " [ON]   >" or " [OFF]   >")
+		btn.BackgroundColor3 = enabled and Color3.fromRGB(28, 56, 86) or Color3.fromRGB(20, 36, 56)
+		onToggle(enabled)
+	end)
+
+	return btn
+end
+
+-- Build ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ItlogLangHub"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(560, 320)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Color3.fromRGB(14, 24, 38)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = mainFrame
+
+-- Header
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundColor3 = Color3.fromRGB(10, 18, 30)
+header.BorderSizePixel = 0
+header.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -90, 1, 0)
+titleLabel.Position = UDim2.fromOffset(14, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "ITLOG LANG"
+titleLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
+titleLabel.TextSize = 18
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.fromOffset(32, 32)
+closeButton.Position = UDim2.new(1, -40, 0.5, -16)
+closeButton.BackgroundColor3 = Color3.fromRGB(30, 45, 68)
+closeButton.Text = "X"
+closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeButton.Font = Enum.Font.GothamBold
+closeButton.TextSize = 14
+closeButton.Parent = header
+
+-- Sidebar + Content Container
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 150, 1, -48)
+sidebar.Position = UDim2.fromOffset(0, 48)
+sidebar.BackgroundColor3 = Color3.fromRGB(16, 28, 44)
+sidebar.BorderSizePixel = 0
+sidebar.Parent = mainFrame
+
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.Padding = UDim.new(0, 6)
+sidebarLayout.Parent = sidebar
+
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -166, 1, -64)
+contentArea.Position = UDim2.fromOffset(158, 56)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = mainFrame
+
+local tabFrames = {}
+local tabButtons = {}
+
+local function selectTab(tabName)
+	for name, frame in pairs(tabFrames) do
+		frame.Visible = (name == tabName)
+	end
+	for name, btn in pairs(tabButtons) do
+		btn.BackgroundColor3 = (name == tabName)
+			and Color3.fromRGB(34, 62, 98)
+			or Color3.fromRGB(22, 37, 58)
+	end
+end
+
+for _, tabName in ipairs(TABS) do
+	local tabBtn = Instance.new("TextButton")
+	tabBtn.Size = UDim2.new(1, -12, 0, 34)
+	tabBtn.BackgroundColor3 = Color3.fromRGB(22, 37, 58)
+	tabBtn.Text = tabName
+	tabBtn.TextColor3 = Color3.fromRGB(230, 240, 250)
+	tabBtn.Font = Enum.Font.GothamSemibold
+	tabBtn.TextSize = 13
+	tabBtn.Parent = sidebar
+	tabButtons[tabName] = tabBtn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.fromScale(1, 1)
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.ScrollBarThickness = 4
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = contentArea
+
+	local pageLayout = Instance.new("UIListLayout")
+	pageLayout.Padding = UDim.new(0, 8)
+	pageLayout.Parent = page
+
+	tabFrames[tabName] = page
+
+	tabBtn.MouseButton1Click:Connect(function()
+		selectTab(tabName)
+	end)
+end
+
+---------------------------------------------------------------------
+-- FEATURE STATES & AUTOMATION LOOPS
+---------------------------------------------------------------------
+local state = {
+	autoBreak = false,
+	autoSteal = false,
+	autoUpgrade = false,
+	speedBoost = false,
+}
+
+-- 1. Auto Break (activates equipped hammer/tool & triggers nearby break prompts)
+task.spawn(function()
+	while task.wait(0.15) do
+		if not state.autoBreak then continue end
+
+		local char = getCharacter()
+		local root = getRootPart()
+		if not char or not root then continue end
+
+		-- Equip first tool in Backpack if none is currently equipped
+		local tool = char:FindFirstChildOfClass("Tool")
+		if not tool then
+			local backpackTool = player.Backpack:FindFirstChildOfClass("Tool")
+			if backpackTool then
+				backpackTool.Parent = char
+				tool = backpackTool
+			end
+		end
+
+		if tool then
+			tool:Activate()
+		end
+
+		-- Trigger nearby ProximityPrompts (e.g., breaking crates/locks/eggs)
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and obj.Enabled then
+				local parentPart = obj.Parent:IsA("BasePart") and obj.Parent
+					or obj.Parent:FindFirstChildWhichIsA("BasePart", true)
+				if parentPart and (parentPart.Position - root.Position).Magnitude <= (obj.MaxActivationDistance + 8) then
+					if fireproximityprompt then
+						fireproximityprompt(obj)
+					else
+						obj:InputHoldBegin()
+						task.wait(obj.HoldDuration)
+						obj:InputHoldEnd()
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 2. Auto Steal / Collect nearby Balut items
+task.spawn(function()
+	while task.wait(0.25) do
+		if not state.autoSteal then continue end
+
+		local root = getRootPart()
+		if not root then continue end
+
+		for _, item in ipairs(workspace:GetDescendants()) do
+			if item:IsA("BasePart") and string.find(string.lower(item.Name), "balut") then
+				if (item.Position - root.Position).Magnitude <= 35 then
+					local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+					if prompt and fireproximityprompt then
+						fireproximityprompt(prompt)
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 3. Auto Upgrade (fires RemoteEvents matching "Upgrade" in ReplicatedStorage)
+task.spawn(function()
+	while task.wait(1.5) do
+		if not state.autoUpgrade then continue end
+
+		for _, remote in ipairs(ReplicatedStorage:GetDescendants()) do
+			if remote:IsA("RemoteEvent") and string.find(string.lower(remote.Name), "upgrade") then
+				remote:FireServer()
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- TAB BUTTONS
+---------------------------------------------------------------------
+-- Main Tab
+createToggleButton(tabFrames["Main"], "Auto Break", function(on)
+	state.autoBreak = on
+end)
+
+createToggleButton(tabFrames["Main"], "Auto Steal Balut", function(on)
+	state.autoSteal = on
+end)
+
+-- Movement Tab
+createToggleButton(tabFrames["Movement"], "Speed Boost (WalkSpeed 32)", function(on)
+	state.speedBoost = on
+	local hum = getHumanoid()
+	if hum then
+		hum.WalkSpeed = on and 32 or 16
+	end
+end)
+
+-- Utility Tab
+createToggleButton(tabFrames["Utility"], "Auto Upgrade", function(on)
+	state.autoUpgrade = on
+end)
+
+-- Re-apply WalkSpeed on respawn
+player.CharacterAdded:Connect(function(character)
+	local hum = character:WaitForChild("Humanoid")
+	if state.speedBoost then
+		hum.WalkSpeed = 32
+	end
+end)
+
+-- Close / toggle UI with RightShift
+closeButton.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
+		mainFrame.Visible = not mainFrame.Visible
+	end
+end)
+
+selectTab("Main")
