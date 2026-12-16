@@ -1,0 +1,451 @@
+-- StarterPlayerScripts > LocalScript
+-- Features: Draggable UI Box, Steal Teleport to Base, Walk Speed, Auto Break
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- ==========================================
+-- CONFIGURATION (Match to your place's names)
+-- ==========================================
+local Config = {
+	DefaultWalkSpeed = 16,
+	CustomWalkSpeed = 50,
+	BreakRange = 20,
+	BreakInterval = 0.2,
+	-- Possible folder/model keywords for baluts or breakable nodes
+	BreakableKeywords = { "balut", "egg", "breakable", "node", "rock", "crate" },
+	-- Possible folder/part names for your base / bakuran / plot
+	BaseKeywords = { "bakuran", "base", "plot", "home", "spawn" },
+	-- Optional RemoteEvent names if your game fires a server event to break or steal
+	BreakRemoteNames = { "BreakBalut", "CrackBalut", "BreakEgg", "HitBalut", "BreakRemote" },
+	StealRemoteNames = { "StealBalut", "StealEgg", "StealRemote", "ClaimRemote" },
+}
+
+-- ==========================================
+-- STATE
+-- ==========================================
+local State = {
+	WalkSpeedEnabled = false,
+	AutoBreakEnabled = false,
+	Minimized = false,
+}
+
+local function getCharacter()
+	return player.Character or player.CharacterAdded:Wait()
+end
+
+local function getHumanoid(char)
+	char = char or getCharacter()
+	return char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRoot(char)
+	char = char or getCharacter()
+	return char:FindFirstChild("HumanoidRootPart")
+end
+
+local function nameMatchesKeywords(name, keywords)
+	local lower = name:lower()
+	for _, kw in ipairs(keywords) do
+		if lower:find(kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function findRemoteByNames(names)
+	for _, remoteName in ipairs(names) do
+		local found = ReplicatedStorage:FindFirstChild(remoteName, true)
+		if found and found:IsA("RemoteEvent") then
+			return found
+		end
+	end
+	return nil
+end
+
+-- ==========================================
+-- UI BOX (ScreenGui)
+-- ==========================================
+local playerGui = player:WaitForChild("PlayerGui")
+local oldGui = playerGui:FindFirstChild("BalutControlBoxGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BalutControlBoxGui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local boxFrame = Instance.new("Frame")
+boxFrame.Name = "ControlBox"
+boxFrame.Size = UDim2.new(0, 265, 0, 248)
+boxFrame.Position = UDim2.new(0.5, -132, 0.5, -124)
+boxFrame.BackgroundColor3 = Color3.fromRGB(24, 26, 33)
+boxFrame.BorderSizePixel = 0
+boxFrame.Active = true
+boxFrame.Parent = screenGui
+
+local boxCorner = Instance.new("UICorner")
+boxCorner.CornerRadius = UDim.new(0, 10)
+boxCorner.Parent = boxFrame
+
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = Color3.fromRGB(70, 78, 98)
+boxStroke.Thickness = 1.5
+boxStroke.Parent = boxFrame
+
+-- Header (Drag + Minimize)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 38)
+header.BackgroundColor3 = Color3.fromRGB(35, 39, 50)
+header.BorderSizePixel = 0
+header.Parent = boxFrame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 10)
+headerCorner.Parent = header
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -46, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Steal A Balut Box"
+titleLabel.TextColor3 = Color3.fromRGB(245, 247, 255)
+titleLabel.TextSize = 15
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 28, 0, 28)
+minBtn.Position = UDim2.new(1, -34, 0, 5)
+minBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 74)
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.fromRGB(245, 247, 255)
+minBtn.TextSize = 18
+minBtn.Font = Enum.Font.GothamBold
+minBtn.Parent = header
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 6)
+minCorner.Parent = minBtn
+
+-- Body Layout
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.new(1, -20, 1, -50)
+body.Position = UDim2.new(0, 10, 0, 44)
+body.BackgroundTransparency = 1
+body.Parent = boxFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 8)
+listLayout.FillDirection = Enum.FillDirection.Vertical
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = body
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.LayoutOrder = 99
+statusLabel.Size = UDim2.new(1, 0, 0, 22)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Ready"
+statusLabel.TextColor3 = Color3.fromRGB(150, 225, 170)
+statusLabel.TextSize = 12
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.Parent = body
+
+local function setStatus(text, isWarning)
+	statusLabel.Text = "Status: " .. text
+	statusLabel.TextColor3 = isWarning and Color3.fromRGB(255, 195, 95) or Color3.fromRGB(150, 225, 170)
+end
+
+-- Dragging Box
+do
+	local dragging = false
+	local dragStart
+	local startPos
+
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = boxFrame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			boxFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+minBtn.MouseButton1Click:Connect(function()
+	State.Minimized = not State.Minimized
+	body.Visible = not State.Minimized
+	minBtn.Text = State.Minimized and "+" or "-"
+	boxFrame.Size = State.Minimized and UDim2.new(0, 265, 0, 38) or UDim2.new(0, 265, 0, 248)
+end)
+
+local function makeButton(labelText, order, callback)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 42)
+	btn.BackgroundColor3 = Color3.fromRGB(46, 52, 68)
+	btn.Text = labelText
+	btn.TextColor3 = Color3.fromRGB(245, 248, 255)
+	btn.TextSize = 14
+	btn.Font = Enum.Font.GothamSemibold
+	btn.AutoButtonColor = true
+	btn.Parent = body
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(82, 92, 116)
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	btn.MouseButton1Click:Connect(function()
+		callback(btn, stroke)
+	end)
+
+	return btn, stroke
+end
+
+local function updateToggleButton(btn, stroke, isOn, baseTitle)
+	if isOn then
+		btn.Text = baseTitle .. ": ON"
+		btn.BackgroundColor3 = Color3.fromRGB(34, 122, 76)
+		stroke.Color = Color3.fromRGB(90, 215, 140)
+	else
+		btn.Text = baseTitle .. ": OFF"
+		btn.BackgroundColor3 = Color3.fromRGB(46, 52, 68)
+		stroke.Color = Color3.fromRGB(82, 92, 116)
+	end
+end
+
+-- ==========================================
+-- 1. STEAL TELEPORT TO BASE
+-- ==========================================
+local function getBaseCFrame()
+	-- First check player-owned container or object named after the player
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if nameMatchesKeywords(obj.Name, Config.BaseKeywords) then
+			if obj.Name:lower():find(player.Name:lower(), 1, true) or (obj.Parent and obj.Parent.Name == player.Name) then
+				if obj:IsA("BasePart") then
+					return obj.CFrame + Vector3.new(0, 5, 0)
+				elseif obj:IsA("Model") then
+					return obj:GetPivot() + Vector3.new(0, 5, 0)
+				end
+			end
+		end
+	end
+
+	-- Fallback to any matching base/bakuran/spawn part or model
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if nameMatchesKeywords(obj.Name, Config.BaseKeywords) then
+			if obj:IsA("BasePart") then
+				return obj.CFrame + Vector3.new(0, 5, 0)
+			elseif obj:IsA("Model") then
+				return obj:GetPivot() + Vector3.new(0, 5, 0)
+			end
+		end
+	end
+
+	return nil
+end
+
+local function tryTriggerSteal(root)
+	local triggered = false
+
+	-- Trigger nearby ProximityPrompt related to stealing/grabbing
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Enabled then
+			local parentPart = desc.Parent
+			if parentPart and parentPart:IsA("BasePart") then
+				local dist = (parentPart.Position - root.Position).Magnitude
+				if dist <= (desc.MaxActivationDistance + 8) then
+					local combined = (desc.ActionText .. " " .. desc.ObjectText .. " " .. parentPart.Name):lower()
+					if combined:find("steal") or combined:find("grab") or combined:find("balut") or combined:find("egg") then
+						pcall(function()
+							fireproximityprompt(desc)
+						end)
+						triggered = true
+					end
+				end
+			end
+		end
+	end
+
+	-- Fire optional steal RemoteEvent if present
+	local stealRemote = findRemoteByNames(Config.StealRemoteNames)
+	if stealRemote then
+		pcall(function()
+			stealRemote:FireServer()
+		end)
+		triggered = true
+	end
+
+	return triggered
+end
+
+local function stealTeleportToBase()
+	local char = getCharacter()
+	local root = getRoot(char)
+	if not root then
+		setStatus("Character root missing", true)
+		return
+	end
+
+	local stole = tryTriggerSteal(root)
+	local baseCF = getBaseCFrame()
+	if baseCF then
+		root.CFrame = baseCF
+		setStatus(stole and "Stole & TP'd to base!" or "TP'd to base", false)
+	else
+		setStatus("Base/Bakuran not found", true)
+	end
+end
+
+-- ==========================================
+-- 2. WALK SPEED
+-- ==========================================
+local function refreshWalkSpeed()
+	local hum = getHumanoid()
+	if hum then
+		hum.WalkSpeed = State.WalkSpeedEnabled and Config.CustomWalkSpeed or Config.DefaultWalkSpeed
+	end
+end
+
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if hum and State.WalkSpeedEnabled then
+		hum.WalkSpeed = Config.CustomWalkSpeed
+	end
+end)
+
+-- ==========================================
+-- 3. AUTO BREAK
+-- ==========================================
+local function getTargetPosition(inst)
+	if inst:IsA("BasePart") then
+		return inst.Position
+	elseif inst:IsA("Model") then
+		return inst:GetPivot().Position
+	elseif inst.Parent and inst.Parent:IsA("BasePart") then
+		return inst.Parent.Position
+	end
+	return nil
+end
+
+local function findNearestBreakable(root)
+	local bestTarget = nil
+	local bestPos = nil
+	local bestDist = Config.BreakRange
+
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("Model") or desc:IsA("BasePart") then
+			if nameMatchesKeywords(desc.Name, Config.BreakableKeywords) then
+				local pos = getTargetPosition(desc)
+				if pos then
+					local dist = (pos - root.Position).Magnitude
+					if dist <= bestDist then
+						bestDist = dist
+						bestTarget = desc
+						bestPos = pos
+					end
+				end
+			end
+		end
+	end
+
+	return bestTarget, bestPos
+end
+
+local function triggerBreakAction(char, target, targetPos)
+	-- Activate equipped tool (such as a hammer/bat/cracker)
+	local tool = char:FindFirstChildOfClass("Tool")
+	if tool then
+		pcall(function()
+			tool:Activate()
+		end)
+	end
+
+	-- Trigger ProximityPrompt on or inside the breakable target if present
+	for _, desc in ipairs(target:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Enabled then
+			pcall(function()
+				fireproximityprompt(desc)
+			end)
+		end
+	end
+
+	-- Fire optional break RemoteEvent if present
+	local breakRemote = findRemoteByNames(Config.BreakRemoteNames)
+	if breakRemote then
+		pcall(function()
+			breakRemote:FireServer(target, targetPos)
+		end)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(Config.BreakInterval)
+		if State.AutoBreakEnabled then
+			local char = player.Character
+			local root = char and getRoot(char)
+			if char and root then
+				local target, targetPos = findNearestBreakable(root)
+				if target and targetPos then
+					triggerBreakAction(char, target, targetPos)
+					setStatus("Breaking: " .. target.Name, false)
+				else
+					setStatus("Auto Break: No target in range", false)
+				end
+			end
+		end
+	end
+end)
+
+-- ==========================================
+-- WIRE BUTTONS IN THE BOX
+-- ==========================================
+makeButton("Steal Teleport to Base", 1, function()
+	stealTeleportToBase()
+end)
+
+local wsBtn, wsStroke = makeButton("Walk Speed: OFF", 2, function(btn, stroke)
+	State.WalkSpeedEnabled = not State.WalkSpeedEnabled
+	refreshWalkSpeed()
+	updateToggleButton(btn, stroke, State.WalkSpeedEnabled, "Walk Speed")
+	setStatus(State.WalkSpeedEnabled and ("WalkSpeed: " .. Config.CustomWalkSpeed) or "WalkSpeed reset", false)
+end)
+
+local brkBtn, brkStroke = makeButton("Auto Break: OFF", 3, function(btn, stroke)
+	State.AutoBreakEnabled = not State.AutoBreakEnabled
+	updateToggleButton(btn, stroke, State.AutoBreakEnabled, "Auto Break")
+	setStatus(State.AutoBreakEnabled and "Auto Break active" or "Auto Break off", false)
+end)
