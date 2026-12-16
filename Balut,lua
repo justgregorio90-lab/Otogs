@@ -1,0 +1,352 @@
+-- Updated Script for Lynx-Style Hub | Steal A Balut
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- 1. Check game access for Steal A Balut
+local gameTitle = "Unknown Game"
+pcall(function()
+	gameTitle = MarketplaceService:GetProductInfo(game.PlaceId).Name
+end)
+
+local isStealABalut = string.find(string.lower(gameTitle), "balut") ~= nil
+
+local TABS = { "Main", "Automation", "Shop", "Event", "Webhook", "Settings", "Config" }
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "StudioHubGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.fromOffset(620, 350)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Color3.fromRGB(28, 16, 10)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 44)
+topBar.BackgroundColor3 = Color3.fromRGB(38, 22, 13)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -56, 1, 0)
+titleLabel.Position = UDim2.fromOffset(14, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = string.format(
+	"Lynx Style Hub   |   %s (%s)",
+	gameTitle,
+	isStealABalut and "Steal A Balut Ready" or "Universal Mode"
+)
+titleLabel.TextColor3 = Color3.fromRGB(245, 238, 232)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 14
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(30, 30)
+closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+closeBtn.BackgroundColor3 = Color3.fromRGB(58, 32, 18)
+closeBtn.Text = "-"
+closeBtn.TextColor3 = Color3.fromRGB(245, 238, 232)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 16
+closeBtn.Parent = topBar
+
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 175, 1, -44)
+sidebar.Position = UDim2.fromOffset(0, 44)
+sidebar.BackgroundColor3 = Color3.fromRGB(34, 19, 11)
+sidebar.BorderSizePixel = 0
+sidebar.Parent = mainFrame
+
+local sidebarList = Instance.new("UIListLayout")
+sidebarList.Padding = UDim.new(0, 6)
+sidebarList.Parent = sidebar
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -195, 1, -64)
+content.Position = UDim2.fromOffset(185, 54)
+content.BackgroundTransparency = 1
+content.Parent = mainFrame
+
+local pages = {}
+local buttons = {}
+
+local function openTab(tabName)
+	for name, page in pairs(pages) do
+		page.Visible = (name == tabName)
+	end
+	for name, btn in pairs(buttons) do
+		btn.BackgroundColor3 = (name == tabName)
+			and Color3.fromRGB(190, 75, 15)
+			or Color3.fromRGB(48, 28, 17)
+	end
+end
+
+for _, tabName in ipairs(TABS) do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -12, 0, 34)
+	btn.BackgroundColor3 = Color3.fromRGB(48, 28, 17)
+	btn.Text = tabName
+	btn.TextColor3 = Color3.fromRGB(245, 238, 232)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 13
+	btn.Parent = sidebar
+	buttons[tabName] = btn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.fromScale(1, 1)
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.ScrollBarThickness = 4
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = content
+	pages[tabName] = page
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.Parent = page
+
+	btn.MouseButton1Click:Connect(function()
+		openTab(tabName)
+	end)
+end
+
+local function addRow(parent, label, callback)
+	local row = Instance.new("TextButton")
+	row.Size = UDim2.new(1, 0, 0, 42)
+	row.BackgroundColor3 = Color3.fromRGB(46, 27, 16)
+	row.Text = "  " .. label .. " [OFF]"
+	row.TextColor3 = Color3.fromRGB(245, 238, 232)
+	row.Font = Enum.Font.GothamMedium
+	row.TextSize = 14
+	row.TextXAlignment = Enum.TextXAlignment.Left
+	row.Parent = parent
+
+	local active = false
+	row.MouseButton1Click:Connect(function()
+		active = not active
+		row.Text = string.format("  %s [%s]", label, active and "ON" or "OFF")
+		row.BackgroundColor3 = active
+			and Color3.fromRGB(92, 46, 20)
+			or Color3.fromRGB(46, 27, 16)
+		callback(active)
+	end)
+end
+
+---------------------------------------------------------------------
+-- STEAL A BALUT HELPERS & LOOPS
+---------------------------------------------------------------------
+local state = {
+	autoBreak = false,
+	autoSteal = false,
+	autoCollectCash = false,
+	autoLockBase = false,
+	speedBoost = false,
+}
+
+local function getRoot()
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function triggerPrompt(prompt)
+	if not prompt or not prompt.Enabled then return end
+	if fireproximityprompt then
+		fireproximityprompt(prompt)
+	else
+		prompt:InputHoldBegin()
+		task.wait(prompt.HoldDuration)
+		prompt:InputHoldEnd()
+	end
+end
+
+-- Auto Break: equips bat/hammer/tool, swings it, and fires nearby break prompts/remotes
+task.spawn(function()
+	while task.wait(0.15) do
+		if not state.autoBreak then continue end
+
+		local char = player.Character
+		local root = getRoot()
+		if not char or not root then continue end
+
+		-- Equip available breaking tool from Backpack if nothing is equipped
+		local tool = char:FindFirstChildOfClass("Tool")
+		if not tool then
+			for _, item in ipairs(player.Backpack:GetChildren()) do
+				if item:IsA("Tool") then
+					item.Parent = char
+					tool = item
+					break
+				end
+			end
+		end
+
+		if tool then
+			tool:Activate()
+		end
+
+		-- Trigger nearby breakable prompts (egg shells, locks, crates, barriers)
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and obj.Enabled then
+				local actionText = string.lower(obj.ActionText .. " " .. obj.ObjectText .. " " .. obj.Name)
+				if string.find(actionText, "break") or string.find(actionText, "hit") or string.find(actionText, "crack") or string.find(actionText, "egg") or string.find(actionText, "balut") then
+					local part = obj.Parent:IsA("BasePart") and obj.Parent or obj.Parent:FindFirstChildWhichIsA("BasePart", true)
+					if part and (part.Position - root.Position).Magnitude <= (obj.MaxActivationDistance + 12) then
+						triggerPrompt(obj)
+					end
+				end
+			end
+		end
+
+		-- Fire any Break/Hit RemoteEvents in ReplicatedStorage
+		for _, remote in ipairs(ReplicatedStorage:GetDescendants()) do
+			if remote:IsA("RemoteEvent") then
+				local rName = string.lower(remote.Name)
+				if string.find(rName, "break") or string.find(rName, "hit") or string.find(rName, "damage") then
+					pcall(function()
+						remote:FireServer()
+					end)
+				end
+			end
+		end
+	end
+end)
+
+-- Auto Steal Balut: triggers steal/grab prompts on nearby Balut models
+task.spawn(function()
+	while task.wait(0.2) do
+		if not state.autoSteal then continue end
+
+		local root = getRoot()
+		if not root then continue end
+
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and obj.Enabled then
+				local text = string.lower(obj.ActionText .. " " .. obj.ObjectText .. " " .. obj.Parent.Name)
+				if string.find(text, "steal") or string.find(text, "grab") or string.find(text, "balut") or string.find(text, "pick") then
+					local part = obj.Parent:IsA("BasePart") and obj.Parent or obj.Parent:FindFirstChildWhichIsA("BasePart", true)
+					if part and (part.Position - root.Position).Magnitude <= (obj.MaxActivationDistance + 15) then
+						triggerPrompt(obj)
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- Auto Collect Cash: touches cash pads/drops in your plot
+task.spawn(function()
+	while task.wait(0.5) do
+		if not state.autoCollectCash then continue end
+
+		local root = getRoot()
+		if not root then continue end
+
+		for _, part in ipairs(workspace:GetDescendants()) do
+			if part:IsA("BasePart") and part:FindFirstChildOfClass("TouchTransmitter") then
+				local pName = string.lower(part.Name)
+				if string.find(pName, "collect") or string.find(pName, "cash") or string.find(pName, "money") then
+					if firetouchinterest then
+						firetouchinterest(root, part, 0)
+						firetouchinterest(root, part, 1)
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- Auto Lock Base: triggers base lock buttons/pads automatically
+task.spawn(function()
+	while task.wait(1) do
+		if not state.autoLockBase then continue end
+
+		local root = getRoot()
+		if not root then continue end
+
+		for _, part in ipairs(workspace:GetDescendants()) do
+			if part:IsA("BasePart") and string.find(string.lower(part.Name), "lock") then
+				if part:FindFirstChildOfClass("TouchTransmitter") and firetouchinterest then
+					firetouchinterest(root, part, 0)
+					firetouchinterest(root, part, 1)
+				end
+				local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+				if prompt then
+					triggerPrompt(prompt)
+				end
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- POPULATE TABS
+---------------------------------------------------------------------
+-- Main Tab
+addRow(pages["Main"], "Auto Break (Balut / Egg / Locks)", function(on)
+	state.autoBreak = on
+end)
+
+addRow(pages["Main"], "Auto Steal Balut", function(on)
+	state.autoSteal = on
+end)
+
+addRow(pages["Main"], "Speed Boost (WalkSpeed 34)", function(on)
+	state.speedBoost = on
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = on and 34 or 16
+	end
+end)
+
+-- Automation Tab
+addRow(pages["Automation"], "Auto Collect Cash", function(on)
+	state.autoCollectCash = on
+end)
+
+addRow(pages["Automation"], "Auto Lock Base", function(on)
+	state.autoLockBase = on
+end)
+
+-- Settings Tab
+addRow(pages["Settings"], "Hide Leaderstats", function(on)
+	playerGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not on)
+end)
+
+addRow(pages["Settings"], "Performance Mode (Low Shadows)", function(on)
+	Lighting.GlobalShadows = not on
+end)
+
+-- Keep Speed Boost active after respawn
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid")
+	if state.speedBoost then
+		hum.WalkSpeed = 34
+	end
+end)
+
+-- Toggle UI visibility with '-' button or RightShift
+closeBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+		mainFrame.Visible = not mainFrame.Visible
+	end
+end)
+
+openTab("Main")
