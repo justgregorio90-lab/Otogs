@@ -1,0 +1,506 @@
+-- Fictional Luau LocalScript | "Steal A Balut" Cute Pastel / Hello Kitty-Inspired UI
+-- Intended for Roblox Studio testing & custom game development
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Fictional Game Configuration (Match these to your Roblox Studio workspace folders)
+local CONFIG = {
+	EGG_FOLDER_NAME = "FictionalBalutEggs",
+	BASE_FOLDER_NAME = "PlayerBases",
+	DEFAULT_WALK_SPEED = 16,
+	BOOSTED_WALK_SPEED = 45,
+	NORMAL_BREAK_DELAY = 0.5,
+	FAST_BREAK_DELAY = 0.05, -- 10x faster break interval (0.5s -> 0.05s)
+}
+
+local state = {
+	stealTpToBase = false,
+	walkSpeedEnabled = false,
+	autoBreakBalut = false,
+	tpToEgg = false,
+	fastBreak10x = false,
+}
+
+---------------------------------------------------------------------
+-- HELPER FUNCTIONS
+---------------------------------------------------------------------
+local function getCharacter()
+	return player.Character
+end
+
+local function getRoot()
+	local char = getCharacter()
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+	local char = getCharacter()
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getPlayerBaseCFrame()
+	local basesFolder = workspace:FindFirstChild(CONFIG.BASE_FOLDER_NAME)
+	if basesFolder then
+		local myBase = basesFolder:FindFirstChild(player.Name .. "_Base")
+			or basesFolder:FindFirstChild(player.Name)
+		if myBase then
+			if myBase:IsA("Model") and myBase.PrimaryPart then
+				return myBase.PrimaryPart.CFrame + Vector3.new(0, 4, 0)
+			elseif myBase:IsA("BasePart") then
+				return myBase.CFrame + Vector3.new(0, 4, 0)
+			end
+		end
+	end
+	local spawnLoc = workspace:FindFirstChildOfClass("SpawnLocation")
+	return spawnLoc and (spawnLoc.CFrame + Vector3.new(0, 4, 0)) or CFrame.new(0, 10, 0)
+end
+
+local function getNearestEgg()
+	local root = getRoot()
+	if not root then return nil end
+
+	local nearestPart = nil
+	local shortestDist = math.huge
+
+	local searchRoot = workspace:FindFirstChild(CONFIG.EGG_FOLDER_NAME) or workspace
+	for _, obj in ipairs(searchRoot:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local lowerName = string.lower(obj.Name)
+			if string.find(lowerName, "balut") or string.find(lowerName, "egg") then
+				local dist = (obj.Position - root.Position).Magnitude
+				if dist < shortestDist then
+					shortestDist = dist
+					nearestPart = obj
+				end
+			end
+		end
+	end
+
+	return nearestPart
+end
+
+local function triggerPrompt(prompt)
+	if not prompt or not prompt.Enabled then return end
+	if fireproximityprompt then
+		fireproximityprompt(prompt)
+	else
+		prompt:InputHoldBegin()
+		task.wait(prompt.HoldDuration)
+		prompt:InputHoldEnd()
+	end
+end
+
+---------------------------------------------------------------------
+-- HELLO KITTY-INSPIRED PASTEL PINK UI CONSTRUCTION
+---------------------------------------------------------------------
+local TABS = { "Main", "Automation", "Movement" }
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KittyBalutFictionalHub"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+-- Main Window Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(600, 350)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Color3.fromRGB(255, 224, 236) -- Pastel pink background
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 18)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(255, 105, 165)
+mainStroke.Thickness = 3
+mainStroke.Parent = mainFrame
+
+-- Soft Pink Gradient Background
+local bgGradient = Instance.new("UIGradient")
+bgGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 246)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 198, 222)),
+})
+bgGradient.Rotation = 90
+bgGradient.Parent = mainFrame
+
+-- Decorative Polka Dots Background Pattern
+local dotPositions = {
+	UDim2.fromScale(0.12, 0.25), UDim2.fromScale(0.85, 0.22),
+	UDim2.fromScale(0.45, 0.78), UDim2.fromScale(0.75, 0.68),
+	UDim2.fromScale(0.28, 0.55), UDim2.fromScale(0.90, 0.85),
+}
+for _, pos in ipairs(dotPositions) do
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.fromOffset(26, 26)
+	dot.Position = pos
+	dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	dot.BackgroundTransparency = 0.55
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 1
+	dot.Parent = mainFrame
+
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = dot
+end
+
+-- Header Bar
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 50)
+topBar.BackgroundColor3 = Color3.fromRGB(255, 133, 182)
+topBar.BorderSizePixel = 0
+topBar.ZIndex = 2
+topBar.Parent = mainFrame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 18)
+topCorner.Parent = topBar
+
+-- Cute Red/Pink Bow Icon Emblem (built with UI Frames)
+local bowContainer = Instance.new("Frame")
+bowContainer.Size = UDim2.fromOffset(36, 24)
+bowContainer.Position = UDim2.fromOffset(14, 13)
+bowContainer.BackgroundTransparency = 1
+bowContainer.ZIndex = 3
+bowContainer.Parent = topBar
+
+local leftLoop = Instance.new("Frame")
+leftLoop.Size = UDim2.fromOffset(15, 18)
+leftLoop.Position = UDim2.fromOffset(0, 3)
+leftLoop.BackgroundColor3 = Color3.fromRGB(235, 38, 88)
+leftLoop.BorderSizePixel = 0
+leftLoop.ZIndex = 3
+leftLoop.Parent = bowContainer
+Instance.new("UICorner", leftLoop).CornerRadius = UDim.new(1, 0)
+
+local rightLoop = Instance.new("Frame")
+rightLoop.Size = UDim2.fromOffset(15, 18)
+rightLoop.Position = UDim2.fromOffset(21, 3)
+rightLoop.BackgroundColor3 = Color3.fromRGB(235, 38, 88)
+rightLoop.BorderSizePixel = 0
+rightLoop.ZIndex = 3
+rightLoop.Parent = bowContainer
+Instance.new("UICorner", rightLoop).CornerRadius = UDim.new(1, 0)
+
+local bowKnot = Instance.new("Frame")
+bowKnot.Size = UDim2.fromOffset(10, 10)
+bowKnot.Position = UDim2.fromOffset(13, 7)
+bowKnot.BackgroundColor3 = Color3.fromRGB(255, 75, 120)
+bowKnot.BorderSizePixel = 0
+bowKnot.ZIndex = 4
+bowKnot.Parent = bowContainer
+Instance.new("UICorner", bowKnot).CornerRadius = UDim.new(1, 0)
+
+-- Header Title
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -110, 1, 0)
+titleLabel.Position = UDim2.fromOffset(58, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Kitty Balut Hub  ♡  Steal A Balut (Fictional)"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.Font = Enum.Font.FredokaOne
+titleLabel.TextSize = 18
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 3
+titleLabel.Parent = topBar
+
+-- Minimize / Hide Button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(32, 32)
+closeBtn.Position = UDim2.new(1, -42, 0.5, -16)
+closeBtn.BackgroundColor3 = Color3.fromRGB(255, 240, 246)
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.fromRGB(235, 38, 88)
+closeBtn.Font = Enum.Font.FredokaOne
+closeBtn.TextSize = 20
+closeBtn.ZIndex = 3
+closeBtn.Parent = topBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
+
+-- Sidebar Navigation
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 155, 1, -66)
+sidebar.Position = UDim2.fromOffset(12, 58)
+sidebar.BackgroundColor3 = Color3.fromRGB(255, 245, 249)
+sidebar.BackgroundTransparency = 0.2
+sidebar.BorderSizePixel = 0
+sidebar.ZIndex = 2
+sidebar.Parent = mainFrame
+Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 14)
+
+local sidebarPad = Instance.new("UIPadding")
+sidebarPad.PaddingTop = UDim.new(0, 8)
+sidebarPad.PaddingLeft = UDim.new(0, 8)
+sidebarPad.PaddingRight = UDim.new(0, 8)
+sidebarPad.Parent = sidebar
+
+local sidebarList = Instance.new("UIListLayout")
+sidebarList.Padding = UDim.new(0, 8)
+sidebarList.Parent = sidebar
+
+-- Main Content Area
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -190, 1, -66)
+content.Position = UDim2.fromOffset(178, 58)
+content.BackgroundTransparency = 1
+content.ZIndex = 2
+content.Parent = mainFrame
+
+local pages = {}
+local buttons = {}
+
+local function openTab(tabName)
+	for name, page in pairs(pages) do
+		page.Visible = (name == tabName)
+	end
+	for name, btn in pairs(buttons) do
+		btn.BackgroundColor3 = (name == tabName)
+			and Color3.fromRGB(255, 105, 165)
+			or Color3.fromRGB(255, 214, 230)
+		btn.TextColor3 = (name == tabName)
+			and Color3.fromRGB(255, 255, 255)
+			or Color3.fromRGB(165, 42, 92)
+	end
+end
+
+for _, tabName in ipairs(TABS) do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 38)
+	btn.BackgroundColor3 = Color3.fromRGB(255, 214, 230)
+	btn.Text = "♡ " .. tabName
+	btn.TextColor3 = Color3.fromRGB(165, 42, 92)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 14
+	btn.ZIndex = 3
+	btn.Parent = sidebar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+	buttons[tabName] = btn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.fromScale(1, 1)
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.ScrollBarThickness = 4
+	page.ScrollBarImageColor3 = Color3.fromRGB(255, 105, 165)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.ZIndex = 3
+	page.Parent = content
+	pages[tabName] = page
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 10)
+	layout.Parent = page
+
+	btn.MouseButton1Click:Connect(function()
+		openTab(tabName)
+	end)
+end
+
+local function addToggle(parent, label, callback)
+	local row = Instance.new("TextButton")
+	row.Size = UDim2.new(1, -4, 0, 44)
+	row.BackgroundColor3 = Color3.fromRGB(255, 248, 251)
+	row.Text = "   " .. label .. "  [OFF]"
+	row.TextColor3 = Color3.fromRGB(165, 42, 92)
+	row.Font = Enum.Font.GothamBold
+	row.TextSize = 14
+	row.TextXAlignment = Enum.TextXAlignment.Left
+	row.ZIndex = 3
+	row.Parent = parent
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 12)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 168, 204)
+	stroke.Thickness = 1.5
+	stroke.Parent = row
+
+	local active = false
+	row.MouseButton1Click:Connect(function()
+		active = not active
+		row.Text = string.format("   %s  [%s]", label, active and "ON ♡" or "OFF")
+		row.BackgroundColor3 = active
+			and Color3.fromRGB(255, 133, 182)
+			or Color3.fromRGB(255, 248, 251)
+		row.TextColor3 = active
+			and Color3.fromRGB(255, 255, 255)
+			or Color3.fromRGB(165, 42, 92)
+		callback(active)
+	end)
+end
+
+local function addAction(parent, label, callback)
+	local row = Instance.new("TextButton")
+	row.Size = UDim2.new(1, -4, 0, 44)
+	row.BackgroundColor3 = Color3.fromRGB(255, 214, 230)
+	row.Text = "   " .. label .. "   ➜"
+	row.TextColor3 = Color3.fromRGB(165, 42, 92)
+	row.Font = Enum.Font.GothamBold
+	row.TextSize = 14
+	row.TextXAlignment = Enum.TextXAlignment.Left
+	row.ZIndex = 3
+	row.Parent = parent
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 12)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 133, 182)
+	stroke.Thickness = 1.5
+	stroke.Parent = row
+
+	row.MouseButton1Click:Connect(callback)
+end
+
+---------------------------------------------------------------------
+-- FICTIONAL FEATURE LOOPS
+---------------------------------------------------------------------
+-- 1. Auto Break Balut + 10x Break Faster
+task.spawn(function()
+	while true do
+		local delayTime = state.fastBreak10x and CONFIG.FAST_BREAK_DELAY or CONFIG.NORMAL_BREAK_DELAY
+		task.wait(delayTime)
+
+		if not state.autoBreakBalut then continue end
+
+		local char = getCharacter()
+		local root = getRoot()
+		if not char or not root then continue end
+
+		local tool = char:FindFirstChildOfClass("Tool")
+		if not tool then
+			local backpackTool = player.Backpack:FindFirstChildOfClass("Tool")
+			if backpackTool then
+				backpackTool.Parent = char
+				tool = backpackTool
+			end
+		end
+
+		if tool then
+			tool:Activate()
+		end
+
+		local targetEgg = getNearestEgg()
+		if targetEgg and (targetEgg.Position - root.Position).Magnitude <= 20 then
+			local prompt = targetEgg:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if prompt then
+				triggerPrompt(prompt)
+			end
+		end
+
+		local breakRemote = ReplicatedStorage:FindFirstChild("BreakBalutEvent")
+		if breakRemote and breakRemote:IsA("RemoteEvent") then
+			breakRemote:FireServer(state.fastBreak10x and 10 or 1)
+		end
+	end
+end)
+
+-- 2. Steal & TP to Base
+task.spawn(function()
+	while task.wait(0.25) do
+		if not state.stealTpToBase then continue end
+
+		local root = getRoot()
+		local targetEgg = getNearestEgg()
+		if not root or not targetEgg then continue end
+
+		root.CFrame = targetEgg.CFrame + Vector3.new(0, 3, 0)
+		task.wait(0.1)
+
+		local prompt = targetEgg:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt then
+			triggerPrompt(prompt)
+		end
+
+		task.wait(0.1)
+		root.CFrame = getPlayerBaseCFrame()
+	end
+end)
+
+-- 3. Auto TP to Egg
+task.spawn(function()
+	while task.wait(0.3) do
+		if not state.tpToEgg then continue end
+
+		local root = getRoot()
+		local targetEgg = getNearestEgg()
+		if root and targetEgg then
+			root.CFrame = targetEgg.CFrame + Vector3.new(0, 3.5, 0)
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- POPULATE TABS
+---------------------------------------------------------------------
+-- Main Tab
+addToggle(pages["Main"], "Auto Break Balut", function(on)
+	state.autoBreakBalut = on
+end)
+
+addToggle(pages["Main"], "10x Break Faster", function(on)
+	state.fastBreak10x = on
+end)
+
+addToggle(pages["Main"], "Steal & TP to Base", function(on)
+	state.stealTpToBase = on
+end)
+
+-- Automation Tab
+addToggle(pages["Automation"], "Auto TP to Nearest Egg", function(on)
+	state.tpToEgg = on
+end)
+
+addAction(pages["Automation"], "TP to Egg (Once)", function()
+	local root = getRoot()
+	local targetEgg = getNearestEgg()
+	if root and targetEgg then
+		root.CFrame = targetEgg.CFrame + Vector3.new(0, 3.5, 0)
+	end
+end)
+
+addAction(pages["Automation"], "TP to Base (Once)", function()
+	local root = getRoot()
+	if root then
+		root.CFrame = getPlayerBaseCFrame()
+	end
+end)
+
+-- Movement Tab
+addToggle(pages["Movement"], "WalkSpeed Boost (" .. CONFIG.BOOSTED_WALK_SPEED .. ")", function(on)
+	state.walkSpeedEnabled = on
+	local hum = getHumanoid()
+	if hum then
+		hum.WalkSpeed = on and CONFIG.BOOSTED_WALK_SPEED or CONFIG.DEFAULT_WALK_SPEED
+	end
+end)
+
+-- Keep WalkSpeed after character respawn
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid")
+	if state.walkSpeedEnabled then
+		hum.WalkSpeed = CONFIG.BOOSTED_WALK_SPEED
+	end
+end)
+
+-- Close / Reopen with RightShift
+closeBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+		mainFrame.Visible = not mainFrame.Visible
+	end
+end)
+
+openTab("Main")
