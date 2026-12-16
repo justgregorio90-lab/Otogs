@@ -1,0 +1,305 @@
+-- Steal A Balut | Standalone Luau LocalScript
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local state = {
+	autoBreak = false,
+	fastBreak10x = false,
+	stealTpBase = false,
+	autoCollect = false,
+	walkSpeed = false,
+}
+
+---------------------------------------------------------------------
+-- CHARACTER & WORKSPACE HELPERS
+---------------------------------------------------------------------
+local function getCharacter()
+	return player.Character
+end
+
+local function getRoot()
+	local char = getCharacter()
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+	local char = getCharacter()
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function triggerPrompt(prompt)
+	if not prompt or not prompt.Enabled then return end
+	if fireproximityprompt then
+		fireproximityprompt(prompt)
+	else
+		prompt:InputHoldBegin()
+		task.wait(prompt.HoldDuration)
+		prompt:InputHoldEnd()
+	end
+end
+
+-- Locate the player's base/plot in workspace
+local function getBaseCFrame()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if (obj:IsA("Model") or obj:IsA("BasePart")) then
+			local name = string.lower(obj.Name)
+			if string.find(name, string.lower(player.Name)) and (string.find(name, "base") or string.find(name, "plot")) then
+				local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+				if part then
+					return part.CFrame + Vector3.new(0, 4, 0)
+				end
+			end
+		end
+	end
+	local spawnLoc = workspace:FindFirstChildOfClass("SpawnLocation")
+	return spawnLoc and (spawnLoc.CFrame + Vector3.new(0, 4, 0)) or CFrame.new(0, 10, 0)
+end
+
+-- Find nearest Balut / Egg target
+local function getNearestBalut()
+	local root = getRoot()
+	if not root then return nil end
+
+	local nearest, bestDist = nil, math.huge
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local name = string.lower(obj.Name)
+			if string.find(name, "balut") or string.find(name, "egg") then
+				local dist = (obj.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					nearest = obj
+				end
+			end
+		end
+	end
+	return nearest
+end
+
+---------------------------------------------------------------------
+-- COMPACT UI HUB
+---------------------------------------------------------------------
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "StealABalutHub"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.fromOffset(340, 310)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Color3.fromRGB(16, 24, 36)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(65, 145, 220)
+stroke.Thickness = 1.5
+stroke.Parent = mainFrame
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 42)
+topBar.BackgroundColor3 = Color3.fromRGB(12, 18, 28)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 12)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.fromOffset(14, 0)
+title.BackgroundTransparency = 1
+title.Text = "Steal A Balut Hub"
+title.TextColor3 = Color3.fromRGB(240, 248, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = topBar
+
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.fromOffset(28, 28)
+hideBtn.Position = UDim2.new(1, -36, 0.5, -14)
+hideBtn.BackgroundColor3 = Color3.fromRGB(28, 42, 62)
+hideBtn.Text = "-"
+hideBtn.TextColor3 = Color3.fromRGB(240, 248, 255)
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.TextSize = 16
+hideBtn.Parent = topBar
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 6)
+
+local container = Instance.new("Frame")
+container.Size = UDim2.new(1, -24, 1, -56)
+container.Position = UDim2.fromOffset(12, 50)
+container.BackgroundTransparency = 1
+container.Parent = mainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 8)
+listLayout.Parent = container
+
+local function addToggle(labelText, onChanged)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 42)
+	btn.BackgroundColor3 = Color3.fromRGB(24, 38, 58)
+	btn.Text = "  " .. labelText .. " [OFF]"
+	btn.TextColor3 = Color3.fromRGB(225, 238, 250)
+	btn.Font = Enum.Font.GothamSemibold
+	btn.TextSize = 13
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.Parent = container
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local active = false
+	btn.MouseButton1Click:Connect(function()
+		active = not active
+		btn.Text = string.format("  %s [%s]", labelText, active and "ON" or "OFF")
+		btn.BackgroundColor3 = active and Color3.fromRGB(36, 86, 145) or Color3.fromRGB(24, 38, 58)
+		onChanged(active)
+	end)
+end
+
+---------------------------------------------------------------------
+-- AUTOMATION LOOPS
+---------------------------------------------------------------------
+-- 1. Auto Break Balut + 10x Break Speed
+task.spawn(function()
+	while true do
+		task.wait(state.fastBreak10x and 0.04 or 0.4)
+		if not state.autoBreak then continue end
+
+		local char = getCharacter()
+		local root = getRoot()
+		if not char or not root then continue end
+
+		-- Equip first available breaking tool
+		local tool = char:FindFirstChildOfClass("Tool")
+		if not tool then
+			local bpTool = player.Backpack:FindFirstChildOfClass("Tool")
+			if bpTool then
+				bpTool.Parent = char
+				tool = bpTool
+			end
+		end
+
+		if tool then
+			tool:Activate()
+		end
+
+		-- Trigger nearby break prompts
+		for _, prompt in ipairs(workspace:GetDescendants()) do
+			if prompt:IsA("ProximityPrompt") and prompt.Enabled then
+				local info = string.lower(prompt.ActionText .. " " .. prompt.ObjectText .. " " .. prompt.Parent.Name)
+				if string.find(info, "break") or string.find(info, "crack") or string.find(info, "hit") or string.find(info, "balut") then
+					local part = prompt.Parent:IsA("BasePart") and prompt.Parent or prompt.Parent:FindFirstChildWhichIsA("BasePart", true)
+					if part and (part.Position - root.Position).Magnitude <= (prompt.MaxActivationDistance + 12) then
+						triggerPrompt(prompt)
+					end
+				end
+			end
+		end
+
+		-- Fire Break/Hit RemoteEvents if present
+		for _, remote in ipairs(ReplicatedStorage:GetDescendants()) do
+			if remote:IsA("RemoteEvent") then
+				local rName = string.lower(remote.Name)
+				if string.find(rName, "break") or string.find(rName, "hit") then
+					pcall(function()
+						remote:FireServer()
+					end)
+				end
+			end
+		end
+	end
+end)
+
+-- 2. Steal & TP to Base
+task.spawn(function()
+	while task.wait(0.3) do
+		if not state.stealTpBase then continue end
+
+		local root = getRoot()
+		local target = getNearestBalut()
+		if not root or not target then continue end
+
+		root.CFrame = target.CFrame + Vector3.new(0, 3, 0)
+		task.wait(0.12)
+
+		local prompt = target:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt then
+			triggerPrompt(prompt)
+		end
+
+		task.wait(0.12)
+		root.CFrame = getBaseCFrame()
+	end
+end)
+
+-- 3. Auto Collect Cash Pads
+task.spawn(function()
+	while task.wait(0.5) do
+		if not state.autoCollect then continue end
+
+		local root = getRoot()
+		if not root then continue end
+
+		for _, part in ipairs(workspace:GetDescendants()) do
+			if part:IsA("BasePart") and part:FindFirstChildOfClass("TouchTransmitter") then
+				local name = string.lower(part.Name)
+				if string.find(name, "collect") or string.find(name, "cash") or string.find(name, "money") then
+					if firetouchinterest then
+						firetouchinterest(root, part, 0)
+						firetouchinterest(root, part, 1)
+					end
+				end
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- UI BUTTONS & KEYBINDS
+---------------------------------------------------------------------
+addToggle("Auto Break Balut", function(on)
+	state.autoBreak = on
+end)
+
+addToggle("10x Break Speed", function(on)
+	state.fastBreak10x = on
+end)
+
+addToggle("Steal & TP to Base", function(on)
+	state.stealTpBase = on
+end)
+
+addToggle("Auto Collect Cash", function(on)
+	state.autoCollect = on
+end)
+
+addToggle("WalkSpeed Boost (40)", function(on)
+	state.walkSpeed = on
+	local hum = getHumanoid()
+	if hum then
+		hum.WalkSpeed = on and 40 or 16
+	end
+end)
+
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid")
+	if state.walkSpeed then
+		hum.WalkSpeed = 40
+	end
+end)
+
+hideBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+		mainFrame.Visible = not mainFrame.Visible
+	end
+end)
