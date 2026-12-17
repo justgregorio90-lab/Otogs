@@ -1,0 +1,471 @@
+-- StarterPlayerScripts > LocalScript
+-- Features: Draggable Control Box, Auto Slay, Steal Egg & Teleport to Base, Walk Speed
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- ==========================================
+-- CONFIGURATION (Adjust to match your game)
+-- ==========================================
+local Config = {
+	DefaultWalkSpeed = 16,
+	CustomWalkSpeed = 1000,
+	SlayRange = 30,
+	SlayInterval = 0.25,
+	EggGrabRange = 22,
+	-- Folder or name keywords for enemies/guards
+	EnemyFolderNames = { "Enemies", "Guards", "Mobs", "NPCs", "Monsters" },
+	-- Keywords for eggs/collectibles
+	EggKeywords = { "egg", "nest", "loot", "treasure", "balut" },
+	-- Keywords for player base/nest/drop-off
+	BaseKeywords = { "base", "nest", "home", "plot", "spawn", "dropoff" },
+	-- Optional RemoteEvent names if your game uses server remotes
+	StealRemoteNames = { "StealEgg", "GrabEgg", "CollectEgg", "StealRemote" },
+	SlayRemoteNames = { "AttackRemote", "HitEnemy", "SlayRemote", "DamageRemote" },
+}
+
+-- ==========================================
+-- STATE
+-- ==========================================
+local State = {
+	AutoSlayEnabled = true,
+	WalkSpeedEnabled = false,
+	Minimized = false,
+}
+
+local function getCharacter()
+	return player.Character or player.CharacterAdded:Wait()
+end
+
+local function getHumanoid(char)
+	char = char or getCharacter()
+	return char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRoot(char)
+	char = char or getCharacter()
+	return char:FindFirstChild("HumanoidRootPart")
+end
+
+local function matchesKeyword(name, keywords)
+	local lower = name:lower()
+	for _, kw in ipairs(keywords) do
+		if lower:find(kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function findRemote(names)
+	for _, remoteName in ipairs(names) do
+		local found = ReplicatedStorage:FindFirstChild(remoteName, true)
+		if found and found:IsA("RemoteEvent") then
+			return found
+		end
+	end
+	return nil
+end
+
+-- ==========================================
+-- UI BOX (ScreenGui)
+-- ==========================================
+local playerGui = player:WaitForChild("PlayerGui")
+local existingGui = playerGui:FindFirstChild("SlayStealEggGui")
+if existingGui then
+	existingGui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SlayStealEggGui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local mainBox = Instance.new("Frame")
+mainBox.Name = "MainBox"
+mainBox.Size = UDim2.new(0, 270, 0, 250)
+mainBox.Position = UDim2.new(0.5, -135, 0.5, -125)
+mainBox.BackgroundColor3 = Color3.fromRGB(24, 26, 33)
+mainBox.BorderSizePixel = 0
+mainBox.Active = true
+mainBox.Parent = screenGui
+
+local boxCorner = Instance.new("UICorner")
+boxCorner.CornerRadius = UDim.new(0, 10)
+boxCorner.Parent = mainBox
+
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = Color3.fromRGB(70, 78, 98)
+boxStroke.Thickness = 1.5
+boxStroke.Parent = mainBox
+
+-- Header (Drag + Minimize)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 38)
+header.BackgroundColor3 = Color3.fromRGB(35, 39, 50)
+header.BorderSizePixel = 0
+header.Parent = mainBox
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 10)
+headerCorner.Parent = header
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -46, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Slay & Steal Egg Box"
+titleLabel.TextColor3 = Color3.fromRGB(245, 247, 255)
+titleLabel.TextSize = 15
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 28, 0, 28)
+minBtn.Position = UDim2.new(1, -34, 0, 5)
+minBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 74)
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.fromRGB(245, 247, 255)
+minBtn.TextSize = 18
+minBtn.Font = Enum.Font.GothamBold
+minBtn.Parent = header
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 6)
+minCorner.Parent = minBtn
+
+-- Body
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.new(1, -20, 1, -50)
+body.Position = UDim2.new(0, 10, 0, 44)
+body.BackgroundTransparency = 1
+body.Parent = mainBox
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.FillDirection = Enum.FillDirection.Vertical
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = body
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.LayoutOrder = 99
+statusLabel.Size = UDim2.new(1, 0, 0, 22)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Ready"
+statusLabel.TextColor3 = Color3.fromRGB(150, 225, 170)
+statusLabel.TextSize = 12
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.Parent = body
+
+local function setStatus(text, isWarn)
+	statusLabel.Text = "Status: " .. text
+	statusLabel.TextColor3 = isWarn and Color3.fromRGB(255, 195, 95) or Color3.fromRGB(150, 225, 170)
+end
+
+-- Dragging Support
+do
+	local dragging = false
+	local dragStart
+	local startPos
+
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainBox.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			mainBox.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+minBtn.MouseButton1Click:Connect(function()
+	State.Minimized = not State.Minimized
+	body.Visible = not State.Minimized
+	minBtn.Text = State.Minimized and "+" or "-"
+	mainBox.Size = State.Minimized and UDim2.new(0, 270, 0, 38) or UDim2.new(0, 270, 0, 250)
+end)
+
+local function createButton(text, order, onClick)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 42)
+	btn.BackgroundColor3 = Color3.fromRGB(46, 52, 68)
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(245, 248, 255)
+	btn.TextSize = 14
+	btn.Font = Enum.Font.GothamSemibold
+	btn.AutoButtonColor = true
+	btn.Parent = body
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(82, 92, 116)
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	btn.MouseButton1Click:Connect(function()
+		onClick(btn, stroke)
+	end)
+
+	return btn, stroke
+end
+
+local function setToggleStyle(btn, stroke, isOn, baseTitle)
+	if isOn then
+		btn.Text = baseTitle .. ": ON"
+		btn.BackgroundColor3 = Color3.fromRGB(34, 122, 76)
+		stroke.Color = Color3.fromRGB(90, 215, 140)
+	else
+		btn.Text = baseTitle .. ": OFF"
+		btn.BackgroundColor3 = Color3.fromRGB(46, 52, 68)
+		stroke.Color = Color3.fromRGB(82, 92, 116)
+	end
+end
+
+-- ==========================================
+-- 1. STEAL EGG & TELEPORT TO BASE
+-- ==========================================
+local function findBaseCFrame()
+	-- Prefer player-owned base/nest if named after player
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if matchesKeyword(obj.Name, Config.BaseKeywords) then
+			if obj.Name:lower():find(player.Name:lower(), 1, true) or (obj.Parent and obj.Parent.Name == player.Name) then
+				if obj:IsA("BasePart") then
+					return obj.CFrame + Vector3.new(0, 5, 0)
+				elseif obj:IsA("Model") then
+					return obj:GetPivot() + Vector3.new(0, 5, 0)
+				end
+			end
+		end
+	end
+
+	-- Fallback to any matching base/nest/spawn in Workspace
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if matchesKeyword(obj.Name, Config.BaseKeywords) then
+			if obj:IsA("BasePart") then
+				return obj.CFrame + Vector3.new(0, 5, 0)
+			elseif obj:IsA("Model") then
+				return obj:GetPivot() + Vector3.new(0, 5, 0)
+			end
+		end
+	end
+
+	return nil
+end
+
+local function grabNearbyEgg(root)
+	local grabbed = false
+
+	-- Fire nearby egg/steal ProximityPrompts
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Enabled then
+			local parentPart = desc.Parent
+			if parentPart and parentPart:IsA("BasePart") then
+				local dist = (parentPart.Position - root.Position).Magnitude
+				if dist <= math.max(desc.MaxActivationDistance + 8, Config.EggGrabRange) then
+					local label = (desc.ActionText .. " " .. desc.ObjectText .. " " .. parentPart.Name):lower()
+					if matchesKeyword(label, Config.EggKeywords) or label:find("steal") or label:find("grab") then
+						pcall(function()
+							fireproximityprompt(desc)
+						end)
+						grabbed = true
+					end
+				end
+			end
+		end
+	end
+
+	-- Fire optional steal RemoteEvent
+	local stealRemote = findRemote(Config.StealRemoteNames)
+	if stealRemote then
+		pcall(function()
+			stealRemote:FireServer()
+		end)
+		grabbed = true
+	end
+
+	return grabbed
+end
+
+local function stealEggAndTeleportBase()
+	local char = getCharacter()
+	local root = getRoot(char)
+	if not root then
+		setStatus("No character root found", true)
+		return
+	end
+
+	local grabbed = grabNearbyEgg(root)
+	local baseCF = findBaseCFrame()
+	if baseCF then
+		root.CFrame = baseCF
+		setStatus(grabbed and "Stole egg & TP'd to base!" or "TP'd to base", false)
+	else
+		setStatus("Base/Nest target not found", true)
+	end
+end
+
+-- ==========================================
+-- 2. AUTO SLAY (Hands-free continuous attack)
+-- ==========================================
+local function getEnemyContainers()
+	local list = {}
+	for _, folderName in ipairs(Config.EnemyFolderNames) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	if #list == 0 then
+		table.insert(list, workspace)
+	end
+	return list
+end
+
+local function findNearestEnemy(root)
+	local closestModel = nil
+	local closestRoot = nil
+	local bestDist = Config.SlayRange
+
+	for _, container in ipairs(getEnemyContainers()) do
+		for _, obj in ipairs(container:GetChildren()) do
+			if obj:IsA("Model") and obj ~= player.Character then
+				local hum = obj:FindFirstChildOfClass("Humanoid")
+				local hrp = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
+				if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+					local dist = (hrp.Position - root.Position).Magnitude
+					if dist <= bestDist then
+						bestDist = dist
+						closestModel = obj
+						closestRoot = hrp
+					end
+				end
+			end
+		end
+	end
+
+	return closestModel, closestRoot
+end
+
+local function attackEnemy(char, targetModel, targetRoot)
+	-- Auto-equip first tool from Backpack if none is held
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool then
+		local backpack = player:FindFirstChildOfClass("Backpack")
+		local bpTool = backpack and backpack:FindFirstChildOfClass("Tool")
+		local hum = getHumanoid(char)
+		if bpTool and hum then
+			hum:EquipTool(bpTool)
+			tool = bpTool
+		end
+	end
+
+	if tool then
+		pcall(function()
+			tool:Activate()
+		end)
+	end
+
+	local targetHum = targetModel:FindFirstChildOfClass("Humanoid")
+	if targetHum and targetHum.Health > 0 then
+		pcall(function()
+			targetHum:TakeDamage(25)
+		end)
+	end
+
+	local slayRemote = findRemote(Config.SlayRemoteNames)
+	if slayRemote then
+		pcall(function()
+			slayRemote:FireServer(targetModel)
+		end)
+	end
+
+	local root = getRoot(char)
+	if root and targetRoot then
+		local flatPos = Vector3.new(targetRoot.Position.X, root.Position.Y, targetRoot.Position.Z)
+		root.CFrame = CFrame.lookAt(root.Position, flatPos)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(Config.SlayInterval)
+		if State.AutoSlayEnabled then
+			local char = player.Character
+			local root = char and getRoot(char)
+			if char and root then
+				local enemy, enemyRoot = findNearestEnemy(root)
+				if enemy and enemyRoot then
+					attackEnemy(char, enemy, enemyRoot)
+					setStatus("Slaying: " .. enemy.Name, false)
+				else
+					setStatus("Auto Slay: Scanning...", false)
+				end
+			end
+		end
+	end
+end)
+
+-- ==========================================
+-- 3. WALK SPEED
+-- ==========================================
+local function applyWalkSpeed()
+	local hum = getHumanoid()
+	if hum then
+		hum.WalkSpeed = State.WalkSpeedEnabled and Config.CustomWalkSpeed or Config.DefaultWalkSpeed
+	end
+end
+
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if hum and State.WalkSpeedEnabled then
+		hum.WalkSpeed = Config.CustomWalkSpeed
+	end
+end)
+
+-- ==========================================
+-- WIRE BUTTONS IN THE BOX
+-- ==========================================
+createButton("Steal Egg & TP to Base", 1, function()
+	stealEggAndTeleportBase()
+end)
+
+createButton("Auto Slay: OFF", 2, function(btn, stroke)
+	State.AutoSlayEnabled = not State.AutoSlayEnabled
+	setToggleStyle(btn, stroke, State.AutoSlayEnabled, "Auto Slay")
+	setStatus(State.AutoSlayEnabled and "Auto Slay active" or "Auto Slay off", false)
+end)
+
+createButton("Walk Speed: OFF", 3, function(btn, stroke)
+	State.WalkSpeedEnabled = not State.WalkSpeedEnabled
+	applyWalkSpeed()
+	setToggleStyle(btn, stroke, State.WalkSpeedEnabled, "Walk Speed")
+	setStatus(State.WalkSpeedEnabled and ("WalkSpeed: " .. Config.CustomWalkSpeed) or "WalkSpeed reset", false)
+end)
